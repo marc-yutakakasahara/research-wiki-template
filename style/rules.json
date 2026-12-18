@@ -1,0 +1,50 @@
+{
+  "en": {
+    "max_avg_words": 20,
+    "max_sentence_words": 35,
+    "max_paragraph_sentences": 4,
+    "max_words_without_heading": 300,
+    "banned_phrases": [
+      "delve into",
+      "it is important to note",
+      "it's important to note",
+      "in today's fast-paced world",
+      "game-changer",
+      "tapestry",
+      "testament to",
+      "serves as a reminder",
+      "underscores the importance",
+      "in conclusion",
+      "furthermore, it is worth noting",
+      "a double-edged sword",
+      "navigating the complexities",
+      "shed light on",
+      "at the end of the day",
+      "revolutionize",
+      "unlock the potential",
+      "pivotal role"
+    ]
+  },
+  "jp": {
+    "max_avg_chars": 60,
+    "max_sentence_chars": 90,
+    "max_paragraph_sentences": 4,
+    "max_chars_without_heading": 800,
+    "banned_phrases": [
+      "と言えるでしょう",
+      "重要な役割を果たしています",
+      "多角的な視点から",
+      "注目に値します",
+      "不可欠な存在",
+      "画期的な",
+      "総じて",
+      "まとめると",
+      "結論として",
+      "急速に変化する現代において",
+      "新たな地平を切り開く",
+      "一石を投じる",
+      "様々な側面から",
+      "見逃せないポイントです"
+    ]
+  }
+}

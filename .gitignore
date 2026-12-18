@@ -1,0 +1,33 @@
+# Secrets: never in git. GitHub Secrets hold them for cloud runs.
+.env
+.env.*
+!.env.example
+
+# Large originals stay in Google Drive. Git keeps raw/**/*.md and .txt.
+raw/**/*.pdf
+raw/**/*.PDF
+raw/**/*.djvu
+raw/**/*.DJVU
+raw/**/*.epub
+
+# Run state: keep small JSON tracking files; ignore logs, locks, and temp copies.
+.wiki-state/logs/
+.wiki-state/backups/
+.wiki-state/*.lock
+.wiki-state/*.before.md
+.wiki-state/last_*_notice.md
+
+# Obsidian: keep settings and plugins; ignore per-device workspace layout and trash.
+.obsidian/workspace*.json
+.obsidian/cache
+.trash/
+
+# OS, Python, Node, and Drive temp clutter
+.DS_Store
+.tmp.driveupload/
+.tmp.drivedownload/
+__pycache__/
+*.pyc
+node_modules/
+.pytest_cache/
+*.tmp

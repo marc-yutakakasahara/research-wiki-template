@@ -1,0 +1,5 @@
+# Python packages required by the wiki scripts on GitHub Actions and local runs.
+PyYAML==6.0.4
+requests==2.34.2
+SudachiPy==0.7.0
+sudachidict-core==20261015

@@ -1,0 +1,12 @@
+{
+  "_note": "Used once by migrate_karpathy_align.py. Edit before running --apply if you want different categories. After migration, change a page's category in its own frontmatter instead.",
+  "raw_path_rules": [
+    {
+      "contains": "ai-canon",
+      "category": "AI Research Papers"
+    }
+  ],
+  "slug_overrides": {
+    "example-paper": "AI Research Papers"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "karpathy-wiki-companion",
+  "version": "1.0.0",
+  "description": "Side-by-side cited source viewer with quote highlighting, credibility evaluation cards, auto-detected context meter, and open-questions progress bar.",
+  "main": "main.js",
+  "scripts": {
+    "build": "node esbuild.config.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.24.0",
+    "obsidian": "^1.7.7",
+    "typescript": "^5.6.0"
+  }
+}

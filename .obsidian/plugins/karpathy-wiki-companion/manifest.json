@@ -1,0 +1,9 @@
+{
+  "id": "karpathy-wiki-companion",
+  "name": "Karpathy Wiki Companion",
+  "version": "1.0.0",
+  "minAppVersion": "1.5.0",
+  "description": "Side-by-side cited source viewer with quote highlighting, credibility evaluation panel, model-aware context window meter, and open-questions progress bar.",
+  "author": "Research Wiki",
+  "isDesktopOnly": true
+}

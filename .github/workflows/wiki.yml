@@ -1,0 +1,209 @@
+name: Wiki runner
+
+# Runs the wiki pipeline (scripts/wiki_runner.py) on GitHub Actions.
+# Times are UTC (example below targets UTC+8).
+on:
+  # Uncomment the schedule below after adding your repository secrets and running one manual test.
+  # schedule:
+  #   - cron: "17 */4 * * *"   # ingest check every 4 hours (00:17, 04:17 ... UTC); exits quickly when nothing is new
+  #   - cron: "0 1 * * 0"      # weekly lint: Sunday 01:00 UTC (09:00 UTC+8)
+  #   - cron: "0 2 * * 0"      # weekly newsletter: Sunday 02:00 UTC (10:00 UTC+8; waits if lint is still running)
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to run
+        type: choice
+        default: ingest
+        options: [ingest, lint, newsletter, connect, answer, ask]
+      question:
+        description: Question (only for ask)
+        type: string
+        default: ""
+      limit:
+        description: Limit for connect or answer (blank = default)
+        type: string
+        default: ""
+
+# One run at a time. A run that starts while another is going waits instead of cancelling it.
+concurrency:
+  group: wiki-runner
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  WIKI_ROOT: ${{ github.workspace }}
+  WIKI_GIT_DIR: ${{ github.workspace }}/.git
+  WIKI_STATE_DIR: ${{ github.workspace }}/.wiki-state
+  WIKI_DRIVE_RAW: ${{ vars.WIKI_DRIVE_RAW }}
+  DISABLE_AUTOUPDATER: "1"
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Check out the wiki
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          # Keep the push token out of .git/config while Claude works in this folder.
+          persist-credentials: false
+
+      - name: Pick the action
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          INPUT_ACTION: ${{ inputs.action }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            action="$INPUT_ACTION"; forced=true
+          else
+            case "$SCHEDULE" in
+              "0 1 * * 0")   action=lint ;;
+              "0 2 * * 0")   action=newsletter ;;
+              *)             action=ingest ;;
+            esac
+            forced=false
+          fi
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+          echo "forced=$forced" >> "$GITHUB_OUTPUT"
+
+      - name: Set up rclone for the Drive raw folder
+        if: steps.pick.outputs.action == 'ingest' && env.WIKI_DRIVE_RAW != ''
+        env:
+          RCLONE_CONFIG_TEXT: ${{ secrets.RCLONE_CONFIG }}
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL -o /tmp/rclone.zip https://downloads.rclone.org/rclone-current-linux-amd64.zip
+          unzip -q -j /tmp/rclone.zip '*/rclone' -d "$HOME/.local/bin"
+          chmod +x "$HOME/.local/bin/rclone"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          mkdir -p "$HOME/.config/rclone"
+          printf '%s\n' "$RCLONE_CONFIG_TEXT" > "$HOME/.config/rclone/rclone.conf"
+          chmod 600 "$HOME/.config/rclone/rclone.conf"
+
+      - name: Is there work?
+        id: gate
+        env:
+          ACTION: ${{ steps.pick.outputs.action }}
+          FORCED: ${{ steps.pick.outputs.forced }}
+        run: |
+          if [ "$ACTION" != "ingest" ] || [ "$FORCED" = "true" ]; then
+            echo "has_work=true" >> "$GITHUB_OUTPUT"
+            echo "reason=$ACTION asked for" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          new=0
+          if [ -n "$WIKI_DRIVE_RAW" ]; then
+            new=$(python3 scripts/fetch_new_sources.py --check | sed -n 's/^new_sources=//p')
+          fi
+          python3 scripts/ci_gate.py --new-sources "${new:-0}" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        if: steps.gate.outputs.has_work == 'true'
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Python packages
+        if: steps.gate.outputs.has_work == 'true'
+        run: python -m pip install -r requirements.txt
+
+      - name: Install Claude Code
+        if: steps.gate.outputs.has_work == 'true'
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch new sources from Drive
+        if: steps.gate.outputs.has_work == 'true' && steps.pick.outputs.action == 'ingest' && env.WIKI_DRIVE_RAW != ''
+        run: python scripts/fetch_new_sources.py --download
+
+      - name: Run the wiki runner
+        id: runner
+        if: steps.gate.outputs.has_work == 'true'
+        env:
+          ACTION: ${{ steps.pick.outputs.action }}
+          QUESTION: ${{ inputs.question }}
+          LIMIT: ${{ inputs.limit }}
+          # Your Claude Pro sign-in, made with `claude setup-token`. Do not add ANTHROPIC_API_KEY:
+          # it would take priority and bill the API instead.
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          git config user.name "wiki-runner"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          args=("$ACTION")
+          if [ "$ACTION" = "ask" ]; then args+=("$QUESTION"); fi
+          if [ -n "$LIMIT" ]; then args+=(--limit "$LIMIT"); fi
+          start=$(date +%s)
+          set +e
+          python scripts/wiki_runner.py "${args[@]}"
+          rc=$?
+          set -e
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          echo "seconds=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
+          # A clean run commits its own work. Commit what is left only after a clean run.
+          if [ "$rc" = "0" ] && [ -n "$(git status --porcelain)" ]; then
+            git add -A
+            git commit -m "Run leftovers ($ACTION)"
+          fi
+
+      - name: Push the results
+        if: always() && steps.gate.outputs.has_work == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git stash push --include-untracked -m "unfinished run" >/dev/null 2>&1 || true
+          if [ "$(git rev-list --count "origin/$BRANCH..HEAD")" = "0" ]; then
+            echo "Nothing to push."
+            exit 0
+          fi
+          for i in 1 2 3; do
+            if git pull --rebase "$url" "$BRANCH" && git push "$url" "HEAD:$BRANCH"; then
+              echo "Pushed."
+              exit 0
+            fi
+            git rebase --abort 2>/dev/null || true
+            sleep $((i * 15))
+          done
+          echo "::error::Could not push after 3 tries. The next run starts again from the last pushed state."
+          exit 1
+
+      - name: Keep the logs
+        if: always() && steps.gate.outputs.has_work == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: wiki-logs-${{ github.run_id }}
+          path: .wiki-state/logs/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Summary
+        if: always()
+        env:
+          ACTION: ${{ steps.pick.outputs.action }}
+          REASON: ${{ steps.gate.outputs.reason }}
+          RC: ${{ steps.runner.outputs.rc }}
+          SECS: ${{ steps.runner.outputs.seconds }}
+        run: |
+          {
+            echo "### Wiki runner: $ACTION"
+            echo "- Why: ${REASON:-n/a}"
+            echo "- Runner exit code: ${RC:-not run} (0 = done, 42 = Claude usage limit, resumes next run)"
+            echo "- Runner time: ${SECS:-0} s"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fail on runner errors
+        if: steps.runner.outputs.rc != '' && steps.runner.outputs.rc != '0' && steps.runner.outputs.rc != '42'
+        env:
+          RC: ${{ steps.runner.outputs.rc }}
+        run: |
+          echo "::error::wiki_runner.py exited with $RC. See the wiki-logs artifact."
+          exit 1
